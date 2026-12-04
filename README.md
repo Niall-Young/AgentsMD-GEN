@@ -11,14 +11,16 @@ Create and maintain small, scoped, evidence-backed `AGENTS.md` files as a projec
 
 ### 项目简介
 
-AgentsMD-GEN 提供 `agents-gen` Agent Skill。它既能响应“帮我创建 AGENTS.md”这类直接请求，也会在项目文件发生变化后执行一次强制影响检查：需要时创建或更新最小根文件和独立子项目的嵌套文件，没有长期规则变化时明确报告无需更新。
+AgentsMD-GEN 提供 `agents-gen` Agent Skill。它不仅响应“帮我创建 AGENTS.md”这类直接请求，也会在项目文件发生变化或用户在对话中明确提出长期规则/规范约束（如“以后都……”“对全局生效”）时执行影响检查：需要时创建或更新最小根文件和相关独立子项目的嵌套文件，没有长期规则变化时走快速短路并明确报告无需更新。
 
 它把 `AGENTS.md` 当作稀缺的常驻上下文，而不是项目百科或文件系统地图。每条规则必须有仓库证据、正确作用域和长期价值。
 
 ### 核心能力
 
-- 缺少根文件时，从真实项目信息创建最小 `AGENTS.md`，不写入易过期的源码位置和目录地图。
-- 每次从 workspace、manifest、CI、任务入口和维护文档重新发现独立 app、package、service、插件，并为它们建立局部 `AGENTS.md`。
+- 捕获用户在对话中显式提出的项目级长期规则、文案/风格约束或持续性纠正，及时落盘到对应作用域的 `AGENTS.md` 或 `.agent-guides`，不再仅依赖代码结构 diff。
+- 缺少根文件时，从真实项目信息创建最小 `AGENTS.md`，不写入易过期的源码位置和目录地图；检测到已有 `CLAUDE.md` 或软链指令文件时停止询问，避免制造双份漂移指令。
+- 每次从 workspace、manifest、CI、任务入口和维护文档重新发现独立 app、package、service、插件（自动过滤 `fixtures`/`examples`/`tests` 等目录），隐式维护时仅覆盖本次触碰的子项目以保持 PR diff 克制。
+- 普通源码/测试修改且无新规则时触发 Fast-Path 快速短路，跳过全量扫描和重文档读取，直接报告 `AGENTS.md: unchanged`。
 - 用“覆盖范围 × 任务触发”区分常驻规则和条件式规则；后者进入对应作用域的 `.agent-guides`，不会继续挤占 `AGENTS.md`。
 - 动态发现单文件 guide 或 `GUIDE.md + references` Guide 包，先读取一行触发描述，再按需加载正文。
 - 识别重复、冲突、失效命令、断链、个人偏好和疑似易漂移的文件路径。
@@ -70,7 +72,7 @@ description: Use when adding or changing automated tests.
 
 只有选中 `testing/GUIDE.md` 后，Agent 才会根据其中的条件式相对链接读取需要的 reference。`references/` 不再建立下一层 guide 或索引。文件改名、合并或由单文件升级为 Guide 包后，根文件无需更新；检查器会重新发现当前位置，并报告缺少发现协议、无效描述、作用域错误和断链。
 
-检查器 JSON schema `1.2` 在保留原有字段的基础上增加 `guide_protocol_declared`、`guide_entries`、`guide_references` 和 `guide_issues`，供 Agent 使用当前仓库事实完成判断，而不是依赖持久化目录快照。
+检查器 JSON schema `1.3` 在保留原有字段的基础上提供 `ci_files`、`documentation_truncated`、`guide_protocol_declared`、`guide_entries`、`guide_references` 和 `guide_issues`（含空 `.agent-guides` 目录与根目录索引反模式检测），供 Agent 使用当前仓库事实完成判断，而不是依赖持久化目录快照。
 
 ### 快速开始
 
@@ -134,14 +136,16 @@ python3 agents-gen/scripts/inspect_agents_context.py "$(pwd)"
 
 ### Overview
 
-AgentsMD-GEN provides the `agents-gen` Agent Skill. It responds to direct requests such as “create an AGENTS.md for me” and runs a mandatory impact gate after project files change. The gate creates or updates a minimal root and scoped files for independent subprojects, and explicitly reports when no update is needed.
+AgentsMD-GEN provides the `agents-gen` Agent Skill. It responds to direct requests such as “create an AGENTS.md for me”, captures explicit durable project rules or standing corrections stated by the user in conversation (even without mentioning `AGENTS.md` or editing files), and runs an impact gate after project files change. It creates or updates minimal root and scoped files when needed, and takes a fast path to report `AGENTS.md: unchanged` when no durable instruction impact exists.
 
 It treats `AGENTS.md` as scarce persistent context, not a project encyclopedia or filesystem map. Every retained rule needs repository evidence, the correct scope, and lasting value.
 
 ### Features
 
-- Create a minimal root `AGENTS.md` from real project evidence without persisting volatile source locations or directory maps.
-- Rediscover independent apps, packages, services, and plugins from current workspaces, manifests, CI, task entrypoints, and maintained docs, then give them scoped `AGENTS.md` files.
+- Capture explicit durable project rules, style/wording constraints, and standing corrections stated by the user in conversation so they persist to the matching `AGENTS.md` or `.agent-guides` scope.
+- Create a minimal root `AGENTS.md` from real project evidence without persisting volatile source locations or directory maps; stop and ask when `CLAUDE.md` or symlinked instruction files already exist to avoid parallel instruction drift.
+- Rediscover independent apps, packages, services, and plugins from current workspaces, manifests, CI, task entrypoints, and maintained docs (ignoring `fixtures`/`examples`/`tests`), and keep implicit maintenance diffs narrow by only adding nested `AGENTS.md` for subprojects touched by the task.
+- Take a fast path for ordinary source/test edits with no new user rules, skipping full repository scans and reference reads to report `AGENTS.md: unchanged` directly.
 - Separate persistent rules by coverage and activation; conditional rules go into the matching scope's `.agent-guides` instead of crowding `AGENTS.md`.
 - Dynamically discover single-file guides or `GUIDE.md + references` packages, inspect one-line trigger descriptions first, and load bodies only when relevant.
 - Detect duplication, conflicts, stale commands, broken links, personal preferences, and suspicious volatile file references.
@@ -193,7 +197,7 @@ description: Use when adding or changing automated tests.
 
 Only after selecting `testing/GUIDE.md` does the agent follow its conditional relative links to the references it needs. The `references/` directory cannot introduce another guide or index layer. Renaming or merging entries, or upgrading a file into a Guide package, requires no root update; the inspector rediscovers the current paths and reports missing discovery, invalid descriptions, scope errors, and broken links.
 
-Inspector JSON schema `1.2` preserves the existing fields and adds `guide_protocol_declared`, `guide_entries`, `guide_references`, and `guide_issues`. Agents use this current repository evidence instead of a persisted directory snapshot.
+Inspector JSON schema `1.3` preserves existing fields and includes `ci_files`, `documentation_truncated`, `guide_protocol_declared`, `guide_entries`, `guide_references`, and `guide_issues` (including empty `.agent-guides` directory and root guide-index checks). Agents use this current repository evidence instead of a persisted directory snapshot.
 
 ### Quick Start
 

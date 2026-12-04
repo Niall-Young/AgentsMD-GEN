@@ -31,7 +31,7 @@ Around 50 lines is a review signal, never a correctness threshold. A short file 
 
 | Candidate | Destination |
 | --- | --- |
-| Project purpose, non-default tooling, shared validation, global boundaries | Root `AGENTS.md` |
+| Project purpose, non-default tooling, shared validation, global boundaries, explicit project-wide conventions | Root `AGENTS.md` |
 | Independent app, package, service, or plugin purpose and local boundary | Its root `AGENTS.md` |
 | Stable rule needed by nearly every task in one subtree | Nearest nested `AGENTS.md` |
 | Project-wide rule needed only for a named kind of work | Root `.agent-guides` entry |
@@ -70,4 +70,4 @@ Keep a path only when it is itself a durable interface, such as an official comm
 - Clear stale fact: propose removal; write automatically only when removal cannot change policy meaning.
 - Different scopes: keep both only when the narrower rule intentionally specializes the broader one.
 - Genuine contradiction or unknown owner: stop and request a decision.
-- Explicit user statement: accept it as policy intent after confirming it is project-level rather than personal or one-off; cross-check technical facts when possible.
+- Explicit user statement: accept it directly as authorized project policy when the user gives a durable rule or standing correction inside the project workspace (including wording or style constraints not currently enforced by a linter); ask only if it contradicts an existing rule or if project vs. cross-repository personal scope is genuinely ambiguous. Cross-check technical facts when possible.

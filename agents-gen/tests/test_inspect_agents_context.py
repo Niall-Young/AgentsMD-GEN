@@ -82,7 +82,7 @@ class InspectAgentsContextTests(unittest.TestCase):
             completed = self.run_cli(project)
             self.assertEqual(completed.returncode, 0, completed.stderr)
             data = json.loads(completed.stdout)
-            self.assertEqual(data["schema_version"], "1.2")
+            self.assertEqual(data["schema_version"], "1.3")
             by_path = {item["path"]: item for item in data["instruction_files"]}
             self.assertEqual(by_path["AGENTS.md"]["scope"], ".")
             self.assertEqual(by_path["packages/api/AGENTS.md"]["scope"], "packages/api")
@@ -374,6 +374,55 @@ class InspectAgentsContextTests(unittest.TestCase):
             data = json.loads(completed.stdout)
             self.assertFalse(data["git"]["present"])
             self.assertEqual(data["git"]["scope"], "none")
+
+    def test_ignores_fixture_and_example_manifests_as_subprojects(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            project = Path(raw)
+            (project / "tests" / "fixtures" / "sample-pkg").mkdir(parents=True)
+            (project / "examples" / "demo").mkdir(parents=True)
+            (project / "services" / "billing").mkdir(parents=True)
+            (project / "tests" / "fixtures" / "sample-pkg" / "package.json").write_text(
+                json.dumps({"name": "fixture-pkg"}), encoding="utf-8"
+            )
+            (project / "examples" / "demo" / "package.json").write_text(
+                json.dumps({"name": "demo-pkg"}), encoding="utf-8"
+            )
+            (project / "services" / "billing" / "Package.swift").write_text(
+                "// swift-tools-version:5.9\n", encoding="utf-8"
+            )
+
+            completed = self.run_cli(project)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            data = json.loads(completed.stdout)
+            self.assertEqual(
+                [item["scope"] for item in data["subproject_candidates"]],
+                ["services/billing"],
+            )
+
+    def test_collects_ci_files_and_detects_empty_guides_and_guide_index(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            project = Path(raw)
+            (project / ".github" / "workflows").mkdir(parents=True)
+            (project / ".github" / "workflows" / "ci.yml").write_text(
+                "name: CI\n", encoding="utf-8"
+            )
+            (project / ".agent-guides").mkdir()
+            (project / "AGENTS.md").write_text(
+                "# Project\n\nSee `.agent-guides/security.md`.\n\n"
+                "```markdown\n[example](docs/NONEXISTENT.md)\n`src/fake/example.ts`\n```\n",
+                encoding="utf-8",
+            )
+
+            completed = self.run_cli(project)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            data = json.loads(completed.stdout)
+            self.assertEqual(data["ci_files"], [".github/workflows/ci.yml"])
+            issue_kinds = {item["kind"] for item in data["guide_issues"]}
+            self.assertIn("empty_guide_directory", issue_kinds)
+            self.assertIn("guide_index_in_agents", issue_kinds)
+            self.assertEqual(data["instruction_links"], [])
+            targets = {item["target"] for item in data["instruction_path_references"]}
+            self.assertNotIn("src/fake/example.ts", targets)
 
     def test_rejects_relative_project_path(self) -> None:
         completed = subprocess.run(

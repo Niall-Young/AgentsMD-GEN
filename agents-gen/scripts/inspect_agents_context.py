@@ -12,34 +12,67 @@ from pathlib import Path
 from typing import Any, Optional
 
 
-SCHEMA_VERSION = "1.2"
+SCHEMA_VERSION = "1.3"
 GUIDE_DIRECTORY_NAME = ".agent-guides"
 GUIDE_ENTRY_NAME = "GUIDE.md"
+MAX_DOCUMENTATION = 50
+MAX_DOCUMENTATION_LINKS = 100
 SKIP_DIRS = {
+    ".astro",
+    ".cache",
     ".git",
+    ".gradle",
     ".hg",
     ".idea",
     ".mypy_cache",
     ".next",
+    ".nuxt",
     ".pytest_cache",
     ".ruff_cache",
+    ".svelte-kit",
     ".svn",
     ".tox",
+    ".turbo",
     ".venv",
+    "DerivedData",
+    "Pods",
     "__pycache__",
     "build",
+    "coverage",
     "dist",
+    "env",
     "node_modules",
     "out",
     "target",
     "vendor",
+    "venv",
+}
+NON_SUBPROJECT_DIRS = {
+    "__fixtures__",
+    "__mocks__",
+    "examples",
+    "fixtures",
+    "mocks",
+    "samples",
+    "templates",
+    "testdata",
+    "tests",
 }
 MANIFEST_NAMES = {
+    "CMakeLists.txt",
     "Cargo.toml",
     "Gemfile",
+    "Package.swift",
+    "build.gradle",
+    "build.gradle.kts",
+    "composer.json",
+    "deno.json",
+    "deno.jsonc",
     "go.mod",
+    "mix.exs",
     "package.json",
     "pom.xml",
+    "pubspec.yaml",
     "pyproject.toml",
     "requirements.txt",
 }
@@ -70,18 +103,33 @@ WORKSPACE_FILE_NAMES = {
     "turbo.json",
 }
 SUBPROJECT_MANIFEST_NAMES = {
+    "CMakeLists.txt",
     "Cargo.toml",
     "Gemfile",
+    "Package.swift",
     "SKILL.md",
+    "build.gradle",
+    "build.gradle.kts",
+    "composer.json",
+    "deno.json",
+    "deno.jsonc",
     "go.mod",
+    "mix.exs",
     "package.json",
     "pom.xml",
+    "pubspec.yaml",
     "pyproject.toml",
+}
+CI_ROOT_FILE_NAMES = {
+    ".gitlab-ci.yml",
+    "Jenkinsfile",
+    "azure-pipelines.yml",
 }
 INSTRUCTION_NAMES = {"AGENTS.md", "AGENTS.override.md", "CLAUDE.md"}
 DOC_NAMES = {"CONTRIBUTING.md", "DEVELOPMENT.md", "README.md"}
 MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
 INLINE_CODE = re.compile(r"`([^`\n]+)`")
+GUIDE_PATH_INDEX = re.compile(r"\.agent-guides/[A-Za-z0-9._/-]+\.md\b")
 PATH_SUFFIXES = {
     ".c",
     ".cpp",
@@ -104,12 +152,42 @@ PATH_SUFFIXES = {
 }
 
 
-def iter_project_files(project: Path):
-    for root, dirs, files in os.walk(project, followlinks=False):
+def walk_project(project: Path) -> tuple[list[Path], list[Path]]:
+    files: list[Path] = []
+    guide_dirs: list[Path] = []
+    for root, dirs, filenames in os.walk(project, followlinks=False):
         dirs[:] = sorted(name for name in dirs if name not in SKIP_DIRS)
         root_path = Path(root)
-        for name in sorted(files):
-            yield root_path / name
+        if root_path.name == GUIDE_DIRECTORY_NAME and root_path != project:
+            guide_dirs.append(root_path)
+        for name in sorted(filenames):
+            files.append(root_path / name)
+    return files, guide_dirs
+
+
+def strip_fenced_code_blocks(text: str) -> str:
+    kept: list[str] = []
+    fence: Optional[str] = None
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if fence is None:
+            if stripped.startswith("```") or stripped.startswith("~~~"):
+                fence = stripped[:3]
+                continue
+            kept.append(line)
+        else:
+            if stripped.startswith(fence):
+                fence = None
+    return "\n".join(kept)
+
+
+def is_ci_file(project: Path, path: Path) -> bool:
+    parts = path.relative_to(project).parts
+    if len(parts) == 3 and parts[:2] == (".github", "workflows") and path.suffix.lower() in {".yml", ".yaml"}:
+        return True
+    if parts == (".circleci", "config.yml"):
+        return True
+    return path.parent == project and path.name in CI_ROOT_FILE_NAMES
 
 
 def relative(project: Path, path: Path) -> str:
@@ -281,7 +359,8 @@ def link_records(project: Path, source_paths: list[Path]) -> list[dict[str, Any]
         text = read_text(source)
         if text is None:
             continue
-        for raw_target in MARKDOWN_LINK.findall(text):
+        cleaned = strip_fenced_code_blocks(text)
+        for raw_target in MARKDOWN_LINK.findall(cleaned):
             target = raw_target.strip().split(maxsplit=1)[0].strip("<>")
             if not target or target.startswith(("#", "http://", "https://", "mailto:")):
                 continue
@@ -312,7 +391,8 @@ def instruction_path_records(
         text = read_text(source)
         if text is None:
             continue
-        for raw_target in INLINE_CODE.findall(text):
+        cleaned = strip_fenced_code_blocks(text)
+        for raw_target in INLINE_CODE.findall(cleaned):
             target = raw_target.strip().strip("<>")
             key = (relative(project, source), target, "inline_code")
             if looks_like_file_path(target) and key not in seen:
@@ -334,6 +414,8 @@ def subproject_records(project: Path, files: list[Path]) -> list[dict[str, Any]]
 
     records: list[dict[str, Any]] = []
     for scope_path in sorted(manifests_by_scope, key=lambda item: relative(project, item)):
+        if set(scope_path.relative_to(project).parts) & NON_SUBPROJECT_DIRS:
+            continue
         scope = relative(project, scope_path)
         agents_path = scope_path / "AGENTS.md"
         evidence = sorted(
@@ -363,9 +445,15 @@ def guide_directory_for(project: Path, path: Path) -> Optional[Path]:
 
 
 def guide_records(
-    project: Path, files: list[Path], root_agents_text: Optional[str]
+    project: Path,
+    files: list[Path],
+    guide_dirs: list[Path],
+    instruction_paths: list[Path],
+    root_agents_text: Optional[str],
 ) -> dict[str, Any]:
-    guide_files_by_directory: dict[Path, list[Path]] = {}
+    guide_files_by_directory: dict[Path, list[Path]] = {
+        directory: [] for directory in guide_dirs
+    }
     for path in files:
         guide_directory = guide_directory_for(project, path)
         if guide_directory is not None:
@@ -385,6 +473,14 @@ def guide_records(
             guide_files_by_directory[guide_directory],
             key=lambda item: relative(project, item),
         )
+        if not scoped_files:
+            issues.append(
+                {
+                    "kind": "empty_guide_directory",
+                    "path": relative(project, guide_directory),
+                    "scope": scope,
+                }
+            )
         markdown_files.extend(
             path for path in scoped_files if path.suffix.lower() == ".md"
         )
@@ -521,10 +617,9 @@ def guide_records(
                         }
                     )
 
-    protocol_declared = bool(
-        root_agents_text and GUIDE_DIRECTORY_NAME in root_agents_text
-    )
-    if guide_files_by_directory and not protocol_declared:
+    cleaned_root = strip_fenced_code_blocks(root_agents_text) if root_agents_text else ""
+    protocol_declared = GUIDE_DIRECTORY_NAME in cleaned_root
+    if any(guide_files_by_directory.values()) and not protocol_declared:
         issues.append(
             {
                 "kind": "missing_guide_protocol",
@@ -532,6 +627,21 @@ def guide_records(
                 "scope": ".",
             }
         )
+
+    for inst_path in instruction_paths:
+        if inst_path.name != "AGENTS.md":
+            continue
+        inst_text = read_text(inst_path)
+        if inst_text is None:
+            continue
+        for match in sorted(set(GUIDE_PATH_INDEX.findall(strip_fenced_code_blocks(inst_text)))):
+            issues.append(
+                {
+                    "kind": "guide_index_in_agents",
+                    "path": relative(project, inst_path),
+                    "target": match,
+                }
+            )
 
     references = link_records(project, markdown_files)
     for record in references:
@@ -561,7 +671,7 @@ def guide_records(
 
 
 def inspect(project: Path) -> dict[str, Any]:
-    files = list(iter_project_files(project))
+    files, guide_dirs = walk_project(project)
     instructions = [path for path in files if path.name in INSTRUCTION_NAMES]
     manifests = [relative(project, path) for path in files if path.name in MANIFEST_NAMES]
     lockfiles = [relative(project, path) for path in files if path.name in LOCKFILE_NAMES]
@@ -569,15 +679,29 @@ def inspect(project: Path) -> dict[str, Any]:
     workspace_files = [
         relative(project, path) for path in files if path.name in WORKSPACE_FILE_NAMES
     ]
+    ci_files = [relative(project, path) for path in files if is_ci_file(project, path)]
     doc_paths = [
         path
         for path in files
         if path.name in DOC_NAMES or ("docs" in path.relative_to(project).parts and path.suffix.lower() == ".md")
     ]
     docs = [relative(project, path) for path in doc_paths]
+    instruction_links = link_records(project, instructions)
+    linked_doc_paths: set[Path] = set()
+    for record in instruction_links:
+        if record["exists"] and record["inside_project"]:
+            source_dir = (project / record["source"]).parent
+            clean_target = record["target"].split("#", 1)[0]
+            resolved = (source_dir / clean_target).resolve()
+            if resolved.is_file():
+                linked_doc_paths.add(resolved)
+    relevant_doc_paths = [
+        path for path in doc_paths if path.name in DOC_NAMES or path.resolve() in linked_doc_paths
+    ]
+    documentation_links = link_records(project, relevant_doc_paths)[:MAX_DOCUMENTATION_LINKS]
     packages = [package_scripts(project, path) for path in files if path.name == "package.json"]
     root_agents_text = read_text(project / "AGENTS.md")
-    guides = guide_records(project, files, root_agents_text)
+    guides = guide_records(project, files, guide_dirs, instructions, root_agents_text)
     return {
         "schema_version": SCHEMA_VERSION,
         "project_root": str(project),
@@ -587,12 +711,14 @@ def inspect(project: Path) -> dict[str, Any]:
         "lockfiles": lockfiles,
         "task_files": task_files,
         "workspace_files": workspace_files,
+        "ci_files": ci_files,
         "subproject_candidates": subproject_records(project, files),
-        "documentation": docs,
+        "documentation": docs[:MAX_DOCUMENTATION],
+        "documentation_truncated": len(docs) > MAX_DOCUMENTATION,
         "package_json": packages,
-        "instruction_links": link_records(project, instructions),
+        "instruction_links": instruction_links,
         "instruction_path_references": instruction_path_records(project, instructions),
-        "documentation_links": link_records(project, doc_paths),
+        "documentation_links": documentation_links,
         **guides,
     }
 

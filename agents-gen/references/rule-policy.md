@@ -25,7 +25,7 @@ For each candidate, identify:
 5. It remains useful after plausible directory restructuring.
 6. It does not duplicate a more authoritative source.
 
-Around 50 lines is a review signal, never a correctness threshold. A short file containing vague rules still fails; a larger file may be justified when every line is globally necessary.
+Around 50 lines, roughly 2,000 bytes, or any single overly dense multi-rule line (~220+ characters) is a review signal, never a mechanical correctness threshold. Never pack multiple unrelated rules into one long bullet to stay under a line count. A short file containing vague or misplaced rules still fails; a larger file may be justified only when every line is globally necessary.
 
 ## Place at the narrowest durable scope
 
@@ -42,7 +42,7 @@ Around 50 lines is a review signal, never a correctness threshold. A short file 
 | Mechanically enforceable requirement | Configuration, lint, tests, CI, or hooks |
 | One-off request, obvious default, unsupported claim, or vague aspiration | Do not persist |
 
-Classify first by spatial scope and then by activation. Repository-wide applicability does not imply that every task must load the full rule. A test prohibition needed during every project task may belong at root; repository-wide test detail used only while testing belongs in a root guide. A package-specific command belongs in that package's instruction scope.
+Classify first by spatial scope and then by activation. Repository-wide applicability does not imply that every task must load the full rule, and phrasing like "add this to AGENTS.md" or "apply globally" authorizes choosing the narrowest matching scope and activation layer rather than dumping conditional or subsystem-only rules into the root `AGENTS.md`. A test prohibition needed during every project task may belong at root; repository-wide test or release detail used only while testing or releasing belongs in a root guide. A package- or app-specific rule belongs in that child scope (or its sibling `.agent-guides`), and nested `AGENTS.md` files must not restate root boundaries they already inherit.
 
 An ordinary subtree does not earn an `AGENTS.md` merely to host one conditional guide. Put that rule at the nearest established instruction scope and describe its stable trigger. Keep guide directories paired with usable root or independent-subproject `AGENTS.md` files so discovery does not create hidden instruction scopes.
 
@@ -52,6 +52,7 @@ Treat a subtree as an independent subproject when current repository evidence gi
 
 - membership in a declared workspace;
 - a package or build manifest at the subtree root with its own name, dependencies, or commands;
+- a root multi-target project definition (such as XcodeGen `project.yml` or equivalent target configuration) that declares a dedicated top-level source subtree with its own build/test lifecycle;
 - CI, task, or maintained documentation that builds, tests, deploys, or publishes it separately.
 
 An independent subproject receives a minimal nested `AGENTS.md` by default. Its stable purpose and technology boundary are useful local context even when it has no extra prohibition or convention yet.

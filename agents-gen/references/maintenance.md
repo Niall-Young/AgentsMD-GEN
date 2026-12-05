@@ -28,9 +28,12 @@ Normally report unchanged for:
 
 Treat explicit user directives with lasting scope—such as "from now on...", "always/never...", "apply globally / 对全局生效", or standing corrections to project copy, code style, or workflow—as valid policy evidence, not one-off task chatter.
 
-- Write directly to the matching scope (`AGENTS.md` for rules needed across tasks, or sibling `.agent-guides` when conditional to a named workflow). Do not report `unchanged` merely because no build command or manifest changed.
+- Treat phrases like "write this to AGENTS.md", "put it in AGENTS.md", or "apply globally / 对全局生效" as intent to persist the rule into the **project instruction system**, not as a literal command to append every rule to the root `AGENTS.md` (unless the user explicitly insists on placing it in one specific file without splitting).
+- Route every captured rule through two checks before writing:
+  1. **Narrowest spatial scope**: inspect changed files, existing nested `AGENTS.md` scopes, and project structure. If the rule applies only to a child app, package, or subsystem, do not write it to root `AGENTS.md`; place it in that child scope instead.
+  2. **Activation frequency**: if the rule applies only to a named workflow or domain (e.g., release packaging/versioning, changelog tone, migrations, or a specific UI/icon subsystem), place it directly in the matching scope's `.agent-guides`—even when `AGENTS.md` is still short or `.agent-guides` does not exist yet—merging with any existing guide on the same workflow and adding the root discovery protocol when creating the first guide.
 - Do not reject an explicit user-stated rule simply because it is stylistic or could be enforced by a linter later; if no automated check enforces it today, persist it so future tasks follow it.
-- When the user says "apply globally / 对全局生效" inside an active project workspace and the rule applies to project artifacts (copy, docs, code, tests, workflow), persist it to the project's root `AGENTS.md` and state that it was saved at project root scope. Stop and ask (`AGENTS.md: blocked`) only if the phrasing genuinely leaves unclear whether the user wants a project rule or a cross-repository personal preference.
+- Stop and ask (`AGENTS.md: blocked`) only if the phrasing genuinely leaves unclear whether the user wants a project rule or a cross-repository personal preference.
 
 ## Maintain independent subproject scopes
 
@@ -53,11 +56,11 @@ When an independent subproject ceases to exist, or an ordinary nested file loses
 
 Do not opportunistically split a user's instructions during an ordinary implementation gate. Reorganize existing policy only when the user explicitly asks to organize, shorten, split, or progressively disclose it. An explicit organization request authorizes meaning-preserving movement and deduplication, not semantic rewriting or deletion.
 
-When conditional durable guidance is created or changed, place it in the `.agent-guides` directory paired with the narrowest established `AGENTS.md` scope. The first guide created in a project must also add the root discovery protocol. A guide without that protocol is not an accepted artifact.
+When conditional durable guidance is created or changed, place it directly in the `.agent-guides` directory paired with the narrowest established `AGENTS.md` scope—do not park it in `AGENTS.md` merely because the file is currently short. If a guide for the same workflow already exists, merge the new rule there (or upgrade it to a guide package when substantial branches emerge) rather than splitting one workflow across `AGENTS.md` and `.agent-guides`. The first guide created in a project must also add the root discovery protocol. A guide without that protocol is not an accepted artifact.
 
 Treat a single-file guide rename or a change between single-file and package form as discoverable movement, not a root routing change. Repair relative links inside a guide package in the same task. If a referenced authoritative document moves, update its guide link when the new target is unambiguous; otherwise stop and ask.
 
-Do not use a line limit as an automatic migration rule. Around 50 lines triggers review, but supported instructions may remain when every task in the scope needs them.
+Do not use size thresholds as a mechanical migration rule. Around 50 lines, roughly 2,000 bytes, or an overly dense single line (~220+ characters) triggers review, but supported instructions may remain when every task in the scope needs them.
 
 ## Make automatic edits narrow
 
@@ -89,4 +92,4 @@ Use one result even when several instruction files were inspected:
 - `unchanged`: the project change introduced no durable instruction impact;
 - `blocked`: evidence, ownership, or conflict prevented a safe result.
 
-Name every changed instruction and guide file. For unchanged, state the evidence class checked. For blocked, ask only the decision that cannot be derived from the project.
+Name every changed instruction and guide file. When a user asked to save a rule to `AGENTS.md` and you routed it to a nested `AGENTS.md` or `.agent-guides/` entry, add one plain-language clause explaining where it was saved and when future agents will load it. For unchanged, state the evidence class checked. For blocked, ask only the decision that cannot be derived from the project.

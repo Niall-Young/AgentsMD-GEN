@@ -12,11 +12,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 
-SCHEMA_VERSION = "1.3"
+SCHEMA_VERSION = "1.4"
 GUIDE_DIRECTORY_NAME = ".agent-guides"
 GUIDE_ENTRY_NAME = "GUIDE.md"
 MAX_DOCUMENTATION = 50
 MAX_DOCUMENTATION_LINKS = 100
+REVIEW_LINE_THRESHOLD = 50
+REVIEW_BYTE_THRESHOLD = 2000
+REVIEW_LONG_LINE_THRESHOLD = 220
 SKIP_DIRS = {
     ".astro",
     ".cache",
@@ -72,6 +75,7 @@ MANIFEST_NAMES = {
     "mix.exs",
     "package.json",
     "pom.xml",
+    "project.yml",
     "pubspec.yaml",
     "pyproject.toml",
     "requirements.txt",
@@ -117,6 +121,7 @@ SUBPROJECT_MANIFEST_NAMES = {
     "mix.exs",
     "package.json",
     "pom.xml",
+    "project.yml",
     "pubspec.yaml",
     "pyproject.toml",
 }
@@ -241,12 +246,34 @@ def instruction_record(project: Path, path: Path) -> dict[str, Any]:
     text = read_text(path)
     is_symlink = path.is_symlink()
     target_exists = path.exists() if is_symlink else None
+    if text is not None:
+        lines = text.splitlines()
+        line_count: Optional[int] = len(lines)
+        byte_count: Optional[int] = len(text.encode("utf-8"))
+        max_line_length: Optional[int] = max((len(line) for line in lines), default=0)
+        size_signals: list[str] = []
+        if line_count > REVIEW_LINE_THRESHOLD:
+            size_signals.append("line_limit")
+        if byte_count > REVIEW_BYTE_THRESHOLD:
+            size_signals.append("byte_limit")
+        if max_line_length > REVIEW_LONG_LINE_THRESHOLD:
+            size_signals.append("long_line")
+        review_size: Optional[bool] = bool(size_signals)
+    else:
+        line_count = None
+        byte_count = None
+        max_line_length = None
+        size_signals = []
+        review_size = None
     return {
         "path": relative(project, path),
         "kind": path.name,
         "scope": relative(project, path.parent) or ".",
-        "line_count": len(text.splitlines()) if text is not None else None,
-        "review_size": len(text.splitlines()) > 50 if text is not None else None,
+        "line_count": line_count,
+        "byte_count": byte_count,
+        "max_line_length": max_line_length,
+        "size_signals": size_signals,
+        "review_size": review_size,
         "is_symlink": is_symlink,
         "symlink_target_exists": target_exists,
         "readable": text is not None,
@@ -401,6 +428,38 @@ def instruction_path_records(
     return records
 
 
+def xcodegen_target_scopes(project: Path) -> list[Path]:
+    project_yml = project / "project.yml"
+    text = read_text(project_yml)
+    if text is None:
+        return []
+    in_targets = False
+    found: set[Path] = set()
+    skip_top_dirs = NON_SUBPROJECT_DIRS | {"src", "Sources", "Tests"}
+    path_pattern = re.compile(
+        r"^\s*(?:-\s*)?(?:path:\s*)?[\"']?([A-Za-z0-9._-]+)/(?:Sources|Info\.plist)(?:/|[\"']?\s*$)"
+    )
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not line[0].isspace():
+            in_targets = stripped == "targets:"
+            continue
+        if not in_targets:
+            continue
+        match = path_pattern.match(line)
+        if not match:
+            continue
+        top_dir = match.group(1)
+        if top_dir in skip_top_dirs or top_dir in SKIP_DIRS:
+            continue
+        candidate = project / top_dir
+        if candidate.is_dir():
+            found.add(candidate)
+    return sorted(found, key=lambda item: relative(project, item))
+
+
 def subproject_records(project: Path, files: list[Path]) -> list[dict[str, Any]]:
     manifests_by_scope: dict[Path, list[Path]] = {}
     task_files_by_scope: dict[Path, list[Path]] = {}
@@ -412,20 +471,27 @@ def subproject_records(project: Path, files: list[Path]) -> list[dict[str, Any]]
         if path.name in TASK_FILE_NAMES:
             task_files_by_scope.setdefault(path.parent, []).append(path)
 
-    records: list[dict[str, Any]] = []
-    for scope_path in sorted(manifests_by_scope, key=lambda item: relative(project, item)):
+    evidence_by_scope: dict[Path, list[str]] = {}
+    for scope_path, manifest_paths in manifests_by_scope.items():
         if set(scope_path.relative_to(project).parts) & NON_SUBPROJECT_DIRS:
             continue
+        evidence_by_scope[scope_path] = sorted(
+            relative(project, path)
+            for path in manifest_paths + task_files_by_scope.get(scope_path, [])
+        )
+
+    for scope_path in xcodegen_target_scopes(project):
+        if scope_path not in evidence_by_scope:
+            evidence_by_scope[scope_path] = ["project.yml"]
+
+    records: list[dict[str, Any]] = []
+    for scope_path in sorted(evidence_by_scope, key=lambda item: relative(project, item)):
         scope = relative(project, scope_path)
         agents_path = scope_path / "AGENTS.md"
-        evidence = sorted(
-            relative(project, path)
-            for path in manifests_by_scope[scope_path] + task_files_by_scope.get(scope_path, [])
-        )
         records.append(
             {
                 "scope": scope,
-                "evidence": evidence,
+                "evidence": evidence_by_scope[scope_path],
                 "agents_path": relative(project, agents_path),
                 "agents_exists": agents_path.is_file(),
             }

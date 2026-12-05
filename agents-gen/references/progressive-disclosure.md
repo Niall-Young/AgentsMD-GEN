@@ -1,6 +1,6 @@
 # Progressive-disclosure policy
 
-Read this policy when organizing overloaded instructions or creating, maintaining, or auditing `.agent-guides`.
+Read this policy whenever adding or changing conditional rules (needed only for a named workflow or domain), organizing overloaded instructions, or creating, maintaining, or auditing `.agent-guides`.
 
 ## Separate scope from activation
 
@@ -13,7 +13,7 @@ Decide every rule on two axes:
 
 Choose coverage first. Ask whether the rule still applies when work leaves the candidate subtree. Then choose activation: whether nearly every task inside that scope needs the rule immediately. Put mixed-domain guidance at the nearest established instruction scope covering all affected work and give it a capability-based trigger.
 
-Do not create an ordinary nested `AGENTS.md` only to host conditional guidance. Do not use a temporary implementation path as a trigger.
+Do not create an ordinary nested `AGENTS.md` only to host conditional guidance. Do not use a temporary implementation path as a trigger. When a guide for the same workflow already exists in the matching scope, extend or upgrade that guide instead of leaving half of the workflow in `AGENTS.md`.
 
 ## Keep discovery stable and dynamic
 

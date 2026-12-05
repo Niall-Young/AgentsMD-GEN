@@ -82,7 +82,7 @@ class InspectAgentsContextTests(unittest.TestCase):
             completed = self.run_cli(project)
             self.assertEqual(completed.returncode, 0, completed.stderr)
             data = json.loads(completed.stdout)
-            self.assertEqual(data["schema_version"], "1.3")
+            self.assertEqual(data["schema_version"], "1.4")
             by_path = {item["path"]: item for item in data["instruction_files"]}
             self.assertEqual(by_path["AGENTS.md"]["scope"], ".")
             self.assertEqual(by_path["packages/api/AGENTS.md"]["scope"], "packages/api")
@@ -433,6 +433,56 @@ class InspectAgentsContextTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 2)
         self.assertIn("must be absolute", completed.stderr)
+
+    def test_flags_byte_and_long_line_size_signals_under_line_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            project = Path(raw)
+            dense_line = "- " + ("rule detail " * 25)
+            body = "\n".join(["# Project", "", dense_line] + ["- " + ("x" * 180) for _ in range(10)]) + "\n"
+            (project / "AGENTS.md").write_text(body, encoding="utf-8")
+
+            completed = self.run_cli(project)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            data = json.loads(completed.stdout)
+            root_record = data["instruction_files"][0]
+            self.assertLessEqual(root_record["line_count"], 50)
+            self.assertGreater(root_record["byte_count"], 2000)
+            self.assertGreater(root_record["max_line_length"], 220)
+            self.assertTrue(root_record["review_size"])
+            self.assertEqual(root_record["size_signals"], ["byte_limit", "long_line"])
+
+    def test_detects_xcodegen_target_subprojects_from_project_yml(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            project = Path(raw)
+            (project / "App" / "Sources").mkdir(parents=True)
+            (project / "PluginSupport").mkdir(parents=True)
+            (project / "Packages" / "Core").mkdir(parents=True)
+            (project / "Packages" / "Core" / "Package.swift").write_text(
+                "// swift-tools-version:6.0\n", encoding="utf-8"
+            )
+            (project / "project.yml").write_text(
+                "name: Demo\n"
+                "targets:\n"
+                "  DemoApp:\n"
+                "    type: application\n"
+                "    sources:\n"
+                "      - path: App/Sources\n"
+                "      - path: PluginSupport\n"
+                "        type: folder\n"
+                "    info:\n"
+                "      path: App/Info.plist\n",
+                encoding="utf-8",
+            )
+
+            completed = self.run_cli(project)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            data = json.loads(completed.stdout)
+            self.assertIn("project.yml", data["manifests"])
+            by_scope = {item["scope"]: item for item in data["subproject_candidates"]}
+            self.assertIn("App", by_scope)
+            self.assertEqual(by_scope["App"]["evidence"], ["project.yml"])
+            self.assertIn("Packages/Core", by_scope)
+            self.assertNotIn("PluginSupport", by_scope)
 
     def test_inspection_does_not_modify_source_files(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

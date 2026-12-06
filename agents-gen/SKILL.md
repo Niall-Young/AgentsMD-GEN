@@ -1,6 +1,6 @@
 ---
 name: agents-gen
-description: "MUST invoke on EVERY task that creates, edits, renames, or deletes project files, whenever the user states a durable project rule, convention, style constraint, or standing correction (e.g. 'from now on', 'apply globally', 'always/never')—even without mentioning AGENTS.md or editing files—and on direct requests to create, update, organize, or audit AGENTS.md. Maintains minimal root/subproject AGENTS.md and .agent-guides, or reports unchanged when no durable instruction impact exists. Skip pure read-only tasks that introduce no durable rules."
+description: "Wrap-up phase skill: MUST invoke in the FINAL wrap-up phase after completing any task that creates, edits, renames, or deletes project files, or immediately when the user explicitly states a durable project rule/convention/standing correction or directly asks to manage AGENTS.md. For ordinary file-modifying tasks, do NOT read or invoke during initial exploration or planning—wait until implementation is complete. Maintains minimal AGENTS.md and .agent-guides, or reports unchanged. Skip pure read-only tasks with no durable rules."
 metadata:
   short-description: Create and maintain scoped AGENTS.md files
 ---
